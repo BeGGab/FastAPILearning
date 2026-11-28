@@ -26,43 +26,6 @@ class CreateAuthorSaga:
         self.bio_client = bio_client
         self.session_factory = session_factory
 
-    async def run(self, inp: CreateAuthorSagaInput) -> CreateAuthorSagaResult:
-        saga = await self._start(inp.request_id)
-        if saga.status == SagaStatus.COMPLETED:
-            return CreateAuthorSagaResult(author_id=str(saga.result_id), biography_created=inp.has_biography)
-        if saga.status in (SagaStatus.FAILED, SagaStatus.COMPENSATED):
-            raise ApplicationError(
-                f"Сага {inp.request_id} уже завершилась ошибкой", type="SagaAlreadyFailed", non_retryable=True
-            )
-
-        author_id = await create_author_step(self.session_factory, inp)
-
-        if inp.has_biography:
-            try:
-                await create_biography_step(self.bio_client, author_id, inp)
-            except Exception as exc:
-                await self._rollback(inp.request_id, author_id, exc)
-
-        await self._finish(inp.request_id, SagaStatus.COMPLETED)
-        return CreateAuthorSagaResult(author_id=author_id, biography_created=inp.has_biography)
-
-
-    async def _rollback(self, request_id: str, author_id: str, exc: Exception) -> NoReturn:
-        summary = CompensationSummary(
-            biography=await self._compensate(delete_biography_step, self.bio_client, author_id),
-            author=await self._compensate(delete_author_step, self.session_factory, author_id),
-        )
-
-        status = SagaStatus.COMPENSATED if summary.all_success else SagaStatus.FAILED
-        await self._finish(request_id, status, error=f"{type(exc).__name__}: {exc}")
-        logger.error("Сага %s откачена (%s): %s", request_id, status.value, summary)
-        raise ApplicationError(
-            f"Сага {request_id} откачена: {exc}",
-            summary.model_dump(),
-            type=type(exc).__name__,
-            non_retryable=True,
-        ) from exc
-
 
     @staticmethod
     async def _compensate(step: Callable[..., Awaitable[None]], *args) -> CompensationResult:

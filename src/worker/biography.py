@@ -2,7 +2,7 @@ import logging
 import uuid
 
 from src.client.bio_author_client import BiographyServiceClient
-from src.exception.biography_exception import BiographyAlreadyExistsError
+from src.exception.biography_exception import BiographyAlreadyExistsError, BiographyNotFoundError
 from src.schemas.author import CreateAuthorSagaInput
 from src.schemas.biography import SbiographyCreate
 
@@ -27,4 +27,7 @@ async def create_biography_step(
         logger.info("Биография автора %s уже существует - повтор шага, считаем успехом", author_id)
 
 async def delete_biography_step(client: BiographyServiceClient, author_id: str) -> None:
-    await client.delete_biography(uuid.UUID(author_id))
+    try:
+        await client.delete_biography(uuid.UUID(author_id))
+    except BiographyNotFoundError:
+        return

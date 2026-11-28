@@ -21,7 +21,7 @@ class SagaRequestRepository:
             .where(*self._key(kind, request_id))
             .execution_options(populate_existing=True)
         )
-        if for_update:
+        if for_update: #второй повтор activity ждет пока первый сделает коммит и блокирует 
             query = query.with_for_update()
         return (await self.session.execute(query)).scalar_one_or_none()
 

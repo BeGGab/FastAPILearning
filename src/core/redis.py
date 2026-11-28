@@ -4,21 +4,17 @@ import logging
 from typing import Optional, Any
 
 
-import redis.asyncio as redis
+from redis.exceptions import RedisError
 
-from src.core.config import Settings
+from src.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-settings = Settings()
-
-redis_client = redis.Redis.from_url(settings.redis_url)
-
 
 class RedisClient:
-    def __init__(self, redis: redis_client, default_ttl: int = settings.ttl):
-        self.redis = redis
-        self.default_ttl = default_ttl
+    def __init__(self, connection, default_ttl: int | None = None):
+        self.redis = connection
+        self.default_ttl = settings.ttl if default_ttl is None else default_ttl
 
 
     async def get(self, key: str) -> Optional[Any]:
@@ -32,20 +28,20 @@ class RedisClient:
         ttl = ttl if ttl is not None else self.default_ttl
         try:
             await self.redis.setex(key, ttl, ujson.dumps(value, default=str))
-        except Exception:
+        except RedisError:
             logger.warning("cahce set ошибка key: %s", key, exc_info=True)
     
     async def update(self, key: Any, value: Any, ttl: int = None) -> None:
         try:
             await self.set(key, value, ttl)
-        except Exception:
+        except RedisError:
             logger.warning("cahce update ошибка key: %s", key, exc_info=True)
 
     
     async def delete(self, key: str) -> None:
         try:
             await self.redis.delete(key)
-        except Exception:
+        except RedisError:
             logger.warning("cahce delete ошибка key: %s", key, exc_info=True)
 
 

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.worker.saga_starter import AuthorSagaStarter
 
 from src.core.db import get_async_session
-from src.core.redis import redis_client, RedisClient
+from src.core.redis import RedisClient
 
 from src.client.bio_author_client import BiographyServiceClient, get_biography_service_client
 
@@ -22,8 +22,8 @@ from src.service.author import AuthorService
 from src.service.user import UserService
 
 
-async def get_cache() -> RedisClient:
-    return RedisClient(redis_client)
+async def get_cache(request: Request) -> RedisClient:
+    return request.app.state.cache
 
 async def get_author_repository(session: AsyncSession = Depends(get_async_session)) -> AuthorRepository:
     return AuthorRepository(session)

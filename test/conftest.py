@@ -33,10 +33,12 @@ def redis_container():
 
 @pytest_asyncio.fixture
 async def redis_client(redis_container):
+    host = redis_container.get_container_host_ip()
+    port = redis_container.get_exposed_port(6379)
     client = redis.from_url(
-        redis_container.get_connection_url(),
+        f"redis://{host}:{port}/0",
         encoding="utf-8",
-        decode_responses=True
+        decode_responses=True,
     )
 
     yield client 
@@ -99,7 +101,7 @@ async def author_repository(db_session):
 @pytest.fixture
 def mock_author_client():
     client = AsyncMock()
-    client.get_biography = AsyncMock(side_effect=BiographyNotFoundError("test"))
+    client.get_biography = AsyncMock(side_effect=BiographyNotFoundError("biography", "test"))
     return client
 
 
@@ -125,8 +127,9 @@ def app():
 
 
 @pytest_asyncio.fixture
-async def async_client(app, author_service):
+async def async_client(app, author_service, cache_service):
     app.dependency_overrides[get_author_service] = lambda: author_service
+    app.state.cache = cache_service
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

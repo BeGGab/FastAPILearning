@@ -83,11 +83,12 @@ async def test_find_one_or_none_by_id_loads_from_db_and_enriches_bio(
     author_service, author_repository, db_session, mock_author_client
 ):
     author = await _seed_author(author_repository, db_session)
-    mock_author_client.get_biography.return_value = {
-        "text": "Updated bio",
-        "year_of_birth": 1901,
-        "year_of_death": 1955,
-    }
+    mock_author_client.get_biography.side_effect = None
+    mock_author_client.get_biography.return_value = SAuthorBioResponse(
+        text="Updated bio",
+        year_of_birth=1901,
+        year_of_death=1955,
+    )
 
     result = await author_service.find_one_or_none_by_id(author.id)
 

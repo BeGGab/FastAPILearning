@@ -56,7 +56,7 @@ class AuthorService:
         )
         try:
             result = await self.saga_starter.create_author(saga_input)
-        except WorkflowFailureError as exc:
+        except WorkflowFailureError as exc: #чтобы была понятная ошибка ,а не общая ошибка саги 
             logger.error("Сага создания автора %s упала: %s", rid, exc.cause)
             raise InternalServerError(
                 detail="Не удалось создать автора через сагу",

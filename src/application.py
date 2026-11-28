@@ -4,6 +4,10 @@ from fastapi.responses import JSONResponse
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 
+import redis.asyncio as redis
+from src.core.redis import RedisClient
+
+
 from temporalio.client import Client
 from temporalio.contrib.pydantic import pydantic_data_converter
 
@@ -20,6 +24,8 @@ setup_logging()
 
 logger = logging.getLogger(__name__)
 
+redis_client = redis.from_url(settings.redis_url)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -28,7 +34,12 @@ async def lifespan(app: FastAPI):
         namespace=settings.temporal_namespace,
         data_converter=pydantic_data_converter
     )
+    app.state.cache = RedisClient(
+        redis_client, 
+        default_ttl=settings.ttl
+    )
     yield
+    await redis_client.aclose()
 
 
 def get_app() -> FastAPI:

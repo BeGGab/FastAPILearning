@@ -1,132 +1,89 @@
 import uuid
 
 import pytest
-import pytest_asyncio
-from unittest.mock import AsyncMock
-from httpx import AsyncClient, ASGITransport
 
-from src.core.dependencies import get_author_service
-from src.exception.client_exception import NotFoundError
-from src.schemas.author import SAuthorRead
+from src.schemas.author import CreateAuthorSagaResult, SAuthorCreate
 
 
-def _author_read(author_id: uuid.UUID | None = None) -> SAuthorRead:
-    author_id = author_id or uuid.uuid4()
-    return SAuthorRead(
-        id=author_id,
-        name="Router Author",
-        books=[{"id": uuid.uuid4(), "title": "Book 1"}],
-        biography_text=None,
-        year_of_birth=None,
-        year_of_death=None,
+async def _seed_author(author_repository, db_session, name: str = "Router Author"):
+    author, _ = await author_repository.created(
+        author_data=SAuthorCreate(name=name, books=[{"title": "Test Book"}]),
     )
-
-
-@pytest.fixture
-def mock_author_service():
-    service = AsyncMock()
-    service.create_author_with_books = AsyncMock()
-    service.find_all_authors = AsyncMock()
-    service.find_one_or_none_by_id = AsyncMock()
-    service.update_author_with_books = AsyncMock()
-    service.delete_author = AsyncMock()
-    return service
-
-
-@pytest.fixture
-def app_with_mocked_author_service(app, mock_author_service):
-    app.dependency_overrides[get_author_service] = lambda: mock_author_service
-    yield app
-    app.dependency_overrides.clear()
-
-
-@pytest_asyncio.fixture
-async def client(app_with_mocked_author_service):
-    transport = ASGITransport(app=app_with_mocked_author_service)
-    async with AsyncClient(transport=transport, base_url="http://test") as async_client:
-        yield async_client
+    await db_session.flush()
+    return author
 
 
 @pytest.mark.asyncio
-async def test_create_author_returns_201_and_payload(client, mock_author_service):
-    author = _author_read()
-    mock_author_service.create_author_with_books.return_value = author
+async def test_create_author_returns_201_and_payload(
+    async_client, author_repository, db_session, mock_saga_starter,
+):
+    author = await _seed_author(author_repository, db_session, name="New Author")
+    mock_saga_starter.create_author.return_value = CreateAuthorSagaResult(
+        author_id=str(author.id),
+        biography_created=False,
+    )
 
-    response = await client.post(
+    response = await async_client.post(
         "/api/v1/authors_books/",
-        json={
-            "name": "New Author",
-            "books": [{"title": "Book 1"}],
-            "biography_text": "Bio",
-            "year_of_birth": 1900,
-            "year_of_death": 1950,
-        },
+        json={"name": "New Author", "books": [{"title": "Book 1"}]},
     )
 
     assert response.status_code == 201
     assert response.json()["id"] == str(author.id)
-    mock_author_service.create_author_with_books.assert_awaited_once()
+    assert response.json()["name"] == "New Author"
 
 
 @pytest.mark.asyncio
-async def test_find_all_returns_200_and_list(client, mock_author_service):
-    authors = [_author_read(), _author_read()]
-    mock_author_service.find_all_authors.return_value = authors
+async def test_find_all_returns_200_and_list(async_client, author_repository, db_session):
+    author = await _seed_author(author_repository, db_session, name=f"List {uuid.uuid4().hex[:8]}")
 
-    response = await client.get("/api/v1/authors_books/")
+    response = await async_client.get("/api/v1/authors_books/")
 
     assert response.status_code == 200
-    assert len(response.json()) == 2
-    mock_author_service.find_all_authors.assert_awaited_once()
+    names = [item["name"] for item in response.json()]
+    assert author.name in names
 
 
 @pytest.mark.asyncio
-async def test_find_by_id_returns_206(client, mock_author_service):
-    author = _author_read()
-    mock_author_service.find_one_or_none_by_id.return_value = author
+async def test_find_by_id_returns_200(async_client, author_repository, db_session):
+    author = await _seed_author(author_repository, db_session)
 
-    response = await client.get(f"/api/v1/authors_books/{author.id}")
+    response = await async_client.get(f"/api/v1/authors_books/{author.id}")
 
-    assert response.status_code == 206
+    assert response.status_code == 200
     assert response.json()["id"] == str(author.id)
-    mock_author_service.find_one_or_none_by_id.assert_awaited_once_with(author_id=author.id)
+    assert response.json()["name"] == "Router Author"
 
 
 @pytest.mark.asyncio
-async def test_update_returns_201(client, mock_author_service):
-    author = _author_read()
-    mock_author_service.update_author_with_books.return_value = author
+async def test_update_returns_200(async_client, author_repository, db_session):
+    author = await _seed_author(author_repository, db_session)
 
-    response = await client.put(
+    response = await async_client.put(
         f"/api/v1/authors_books/{author.id}",
         json={"name": "Updated Author", "books": [{"title": "Book 2"}]},
     )
 
-    assert response.status_code == 201
-    assert response.json()["name"] == "Router Author"
-    mock_author_service.update_author_with_books.assert_awaited_once()
+    assert response.status_code == 200
+    assert response.json()["name"] == "Updated Author"
 
 
 @pytest.mark.asyncio
-async def test_delete_returns_204(client, mock_author_service):
-    author_id = uuid.uuid4()
-    mock_author_service.delete_author.return_value = None
+async def test_delete_returns_204(async_client, author_repository, db_session):
+    author = await _seed_author(author_repository, db_session)
 
-    response = await client.delete(f"/api/v1/authors_books/{author_id}")
+    response = await async_client.delete(f"/api/v1/authors_books/{author.id}")
 
     assert response.status_code == 204
     assert response.text == ""
-    mock_author_service.delete_author.assert_awaited_once_with(author_id=author_id)
+
+    missing = await async_client.get(f"/api/v1/authors_books/{author.id}")
+    assert missing.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_find_by_id_not_found_maps_to_404(client, mock_author_service):
-    author_id = uuid.uuid4()
-    mock_author_service.find_one_or_none_by_id.side_effect = NotFoundError(
-        detail="Author not found"
-    )
-
-    response = await client.get(f"/api/v1/authors_books/{author_id}")
+async def test_find_by_id_not_found_maps_to_404(async_client):
+    response = await async_client.get(f"/api/v1/authors_books/{uuid.uuid4()}")
 
     assert response.status_code == 404
     assert response.json()["error_code"] == "Router_not_found"

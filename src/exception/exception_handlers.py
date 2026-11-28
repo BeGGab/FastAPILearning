@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import UJSONResponse
 
 from src.exception.base import BaseHTTPException
-from src.exception.biography_exception import BiographyServiceError, BiographyServiceUnavailableError
+from src.exception.biography_exception import BiographyServiceUnavailableError, ExternalServiceError
 
 
 logger = logging.getLogger(__name__)
@@ -97,17 +97,22 @@ def setup_exception_handlers(app: FastAPI) -> None:
         )
     
 
-    @app.exception_handler(BiographyServiceError)
+    @app.exception_handler(ExternalServiceError)
     async def biography_service_error_handler(
-        request: Request, exc: BiographyServiceError
+        request: Request, exc: ExternalServiceError
     ) -> UJSONResponse:
         status_code = (
             status.HTTP_503_SERVICE_UNAVAILABLE
             if isinstance(exc, BiographyServiceUnavailableError)
             else status.HTTP_502_BAD_GATEWAY
         )
-        logger.warning("Ошибка сервиса биографии: %s", exc, extra={"path": request.url.path})
-        return UJSONResponse(
+
+        body = ErrorResponse(
+            message=str(exc),
+            error_code="biography_service_error",
             status_code=status_code,
-            content={"message": str(exc), "error_code": "biography_service_error"},
+            detail=[],
+            context={},
         )
+        logger.warning("Ошибка сервиса биографии: %s", exc, extra={"path": request.url.path})
+        return UJSONResponse(status_code=status_code, content=body.model_dump(mode="json"))

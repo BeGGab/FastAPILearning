@@ -11,38 +11,28 @@ from redress.strategies import decorrelated_jitter
 
 from src.exception.client_exception import BadRequestError, NotFoundError, ConflictError, ValidationError
 from src.exception.server_exception import ServiceUnavailableError, InternalServerError
-from src.exception.biography_exception import BiographyServiceError, BiographyServiceUnavailableError
+from src.exception.biography_exception import BiographyServiceUnavailableError
 from src.core.config import settings
 
 
 
-def skip_log_errors(exc: BaseException) -> ErrorClass | Classification | None:
-    if isinstance(exc, BiographyServiceUnavailableError):
-        return ErrorClass.TRANSIENT
-    if isinstance(exc, BiographyServiceError):
-        return ErrorClass.PERMANENT
-    if isinstance(exc, (ValueError, TypeError, ValidationError)):
-        return ErrorClass.PERMANENT
-    if isinstance(exc, (ValidationError, BadRequestError, NotFoundError, ConflictError)):
-        return ErrorClass.PERMANENT
-    if isinstance(exc, (ServiceUnavailableError, InternalServerError)):
-        return ErrorClass.TRANSIENT
+RETRYABLE_ERRORS = (
+    BiographyServiceUnavailableError,
+    ServiceUnavailableError,
+    InternalServerError,
+    httpx.TimeoutException,
+    httpx.NetworkError
+)
 
-    if isinstance(exc, httpx.HTTPStatusError):
-        status_code = exc.response.status_code if exc.response is not None else None
-        if status_code is not None and 400 <= status_code < 500 and status_code not in (408, 429):
-            return ErrorClass.PERMANENT
+def classify_error(exc: BaseException) -> ErrorClass:
+    if isinstance(exc, RETRYABLE_ERRORS):
         return ErrorClass.TRANSIENT
-
-    if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError, httpx.RequestError)):
-        return ErrorClass.TRANSIENT
-
-    return ErrorClass.UNKNOWN
+    return ErrorClass.PERMANENT
 
         
 policy = AsyncPolicy(
     retry=AsyncRetry(  
-        classifier=skip_log_errors,
+        classifier=classify_error,
         strategy=decorrelated_jitter(max_s=5.0),
         max_attempts=settings.max_attempts,
         deadline_s=settings.deadline_s, 

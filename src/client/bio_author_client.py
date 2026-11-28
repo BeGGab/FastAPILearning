@@ -40,7 +40,7 @@ class BiographyServiceClient:
     async def get_biography(self, author_id: uuid.UUID) -> SAuthorBioResponse:
         response = await self._send("GET", f"{BIOGRAPHY_URL}/{author_id}")
         if response.status_code == httpx.codes.NOT_FOUND:
-            raise BiographyNotFoundError(author_id)
+            raise BiographyNotFoundError("biography", f"Биография автора {author_id} не найдена")
         if response.status_code != httpx.codes.OK:
             _raise_unexpected(response, "Получение биографии")
         return _parse(response, SAuthorBioResponse)
@@ -48,7 +48,7 @@ class BiographyServiceClient:
     async def create_biography_for_author(self, *, bio_data: SbiographyCreate) -> SAuthorBioResponse:
         response = await self._send("POST", f"{BIOGRAPHY_URL}/", json=bio_data.model_dump(by_alias=True, exclude_none=True))
         if response.status_code == httpx.codes.CONFLICT:
-            raise BiographyAlreadyExistsError(bio_data.author_id)
+            raise BiographyAlreadyExistsError("biography", f"Биография автора {bio_data.author_id} уже существует")
         if response.status_code != httpx.codes.CREATED:
             _raise_unexpected(response, "Создание биографии")
         return _parse(response, SAuthorBioResponse)
@@ -69,8 +69,12 @@ def _is_transient(response: httpx.Response) -> bool:
 def _raise_unexpected(response: httpx.Response, operation: str) -> NoReturn:
     preview = response.text[:500]
     if _is_transient(response):
-        raise BiographyServiceUnavailableError(f"{operation}: {response.status_code} {preview}")
-    raise BiographyBadResponseError(f"{operation}: неожиданный статус {response.status_code}: {preview}")
+        raise BiographyServiceUnavailableError(
+            "biography",
+            f"{operation}: {response.status_code} {preview}")
+    raise BiographyBadResponseError(
+        "biography",
+        f"{operation}: неожиданный статус {response.status_code}: {preview}")
 
 
 def _parse(response: httpx.Response, model: type[ModelT]) -> ModelT:
